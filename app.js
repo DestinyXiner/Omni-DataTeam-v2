@@ -3,7 +3,7 @@
    so it works without signal and sends its changes when the connection is back. */
 'use strict';
 
-const APP_VERSION = '2.0.1';
+const APP_VERSION = '2.1.0';
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => Array.from(r.querySelectorAll(s));
 const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -103,6 +103,8 @@ const RULES = {
 const S = { templates: [], entries: [], exports: [], accounts: [], devices: [], me: null, uid: null, started: false, meta: {}, view: 'visits', search: '', limit: 150, person: 'all', oldCount: 0 };
 const setMeta = (key, value) => { S.meta[key] = value; LS.set(key, value); return Promise.resolve(); };
 const settings = () => Object.assign({ sound: true, vibrate: true }, S.meta.settings || {});
+const hideDone = () => !!settings().hideDone; // per phone: hide visits already exported
+const isDone = e => (isAdmin() ? !!e.adminExportedAt : isLocked(e));
 const liveTemplates = () => S.templates.filter(t => !t.archived);
 const tpl = id => (id ? (S.templates.find(t => t.id === id) || null) : (liveTemplates().find(t => t.id === S.meta.activeTemplateId) || liveTemplates()[0] || null));
 const entriesOf = tid => S.entries.filter(e => e.templateId === tid);
@@ -110,6 +112,9 @@ const exportCols = t => t.fields.filter(f => !(TYPES[f.type] || {}).noExport);
 const isAdmin = () => !!(S.me && S.me.role === 'admin');
 const myAcc = () => (S.me ? S.me.accountId : null);
 const exportedAt = e => (isAdmin() ? e.adminExportedAt : e.selfExportedAt) || null;
+// Once a visit has been exported (by the admin, or by its own account), nobody can change it.
+const isLocked = e => !!(e && (e.adminExportedAt || e.selfExportedAt));
+const firstExport = e => Math.min(e.adminExportedAt || Infinity, e.selfExportedAt || Infinity);
 const accName = id => { const a = S.accounts.find(x => x.id === id); return a ? a.name : (id === 'admin' ? 'Admin' : 'Helper'); };
 const visibleEntries = tid => entriesOf(tid).filter(e => !isAdmin() || S.person === 'all' || e.accountId === S.person);
 const visitPath = e => `accounts/${e.accountId}/visits/${e.id}`;
@@ -311,8 +316,8 @@ function renderVisitsTop() {
   const nNew = list.filter(e => !exportedAt(e)).length;
   const who = isAdmin() ? `<button type="button" class="tchip" data-act="pick-person" aria-label="Choose whose visits to show">${esc(S.person === 'all' ? 'Everyone' : accName(S.person))} ▾</button>` : '';
   setTop(`<div class="hrow"><h1>Visits</h1>${syncLabel()}</div>
-    <div class="chiprow"><button type="button" class="tchip" data-act="pick-tpl" aria-label="Change template">${esc(t.name)} ▾</button>${who}</div>
-    <div class="stats"><div><b>${nToday}</b><span>today</span></div><div><b class="${nNew ? 'hot' : ''}">${nNew}</b><span>not exported</span></div><div><b>${list.length}</b><span>in the list</span></div></div>`);
+    <div class="chiprow"><button type="button" class="tchip" data-act="pick-tpl" aria-label="Change template">${esc(t.name)} ▾</button>${who}<button type="button" class="tchip tog${hideDone() ? ' on' : ''}" data-act="toggle-done" aria-pressed="${hideDone()}">${hideDone() ? '✓ ' : ''}Hide exported</button></div>
+    <div class="stats"><div><b>${nToday}</b><span>today</span></div><div><b class="${nNew ? 'hot' : ''}">${nNew}</b><span>not exported</span></div><div><b>${hideDone() ? list.filter(e => !isDone(e)).length : list.length}</b><span>in the list</span></div></div>`);
 }
 
 function entryTitle(t, e) {
@@ -346,9 +351,10 @@ function renderVisitList() {
   if (!box || !t) return;
   const q = S.search.trim().toLowerCase();
   let list = visibleEntries(t.id).sort((a, b) => whenOf(t, b) - whenOf(t, a));
+  if (hideDone()) list = list.filter(e => !isDone(e));
   if (q) list = list.filter(e => searchText(t, e).includes(q) || (isAdmin() && accName(e.accountId).toLowerCase().includes(q)));
   if (!list.length) {
-    box.innerHTML = q ? `<p class="empty">No visits match “${esc(S.search)}”.</p>` : `<div class="empty"><b>No visits yet</b>Tap <b style="display:inline;font-size:inherit">New visit</b> when you reach a store.</div>`;
+    box.innerHTML = q ? `<p class="empty">No visits match “${esc(S.search)}”.</p>` : hideDone() && visibleEntries(t.id).length ? '<div class="empty"><b>Nothing waiting</b>Every visit here has been exported. Tap “Hide exported” to see them.</div>' : `<div class="empty"><b>No visits yet</b>Tap <b style="display:inline;font-size:inherit">New visit</b> when you reach a store.</div>`;
     return;
   }
   const dd = t.fields.find(f => f.type === 'dropdown');
@@ -360,12 +366,15 @@ function renderVisitList() {
     if (k !== cur) { cur = k; html += `<h3 class="day">${esc(dayLabel(k))}</h3>`; }
     const job = dd ? e.values[dd.id] : '';
     const x = exportedAt(e);
-    const tag = e.pending ? '<span class="tag wait">Waiting to send</span>' : x ? '<span class="tag done">Exported</span>' : e.reExport ? '<span class="tag new">Edited · will export again</span>' : '<span class="tag new">New</span>';
+    const tag = e.pending ? '<span class="tag wait">Waiting to send</span>' : x ? '<span class="tag done">Exported</span>'
+      : !isAdmin() && e.adminExportedAt ? '<span class="tag done">Collected</span>'
+      : isAdmin() && e.selfExportedAt ? '<span class="tag new">New · helper exported</span>'
+      : e.reExport ? '<span class="tag new">Edited · will export again</span>' : '<span class="tag new">New</span>';
     const who = showWho ? `<span class="who">${esc(accName(e.accountId))}</span>` : '';
     html += `<button type="button" class="visit" data-act="edit" data-id="${esc(e.id)}"><span class="st">${esc(entryTitle(t, e))}${job ? `<span class="pill">${esc(job)}</span>` : ''}</span><span class="tm">${fmtTime(when)}</span><span class="sm">${who}${esc(entrySummary(t, e))}</span><span class="tg">${tag}</span></button>`;
   }
   if (list.length > S.limit) html += `<button type="button" class="btn ghost more" data-act="more">Show more (${list.length - S.limit})</button>`;
-  html += '<p class="muted small" style="text-align:center;margin-top:18px">Shows the last 31 days, plus anything not exported yet.</p>';
+  html += `<p class="muted small" style="text-align:center;margin-top:18px">${hideDone() ? 'Only visits not yet exported.' : 'Shows the last 31 days, plus anything not exported yet.'}</p>`;
   box.innerHTML = html;
 }
 
@@ -678,7 +687,7 @@ function openEntry(entryId, fromDraft) {
   if (entryId && !existing) { toast('That visit is no longer available'); return; }
   const t = existing ? tpl(existing.templateId) : (fromDraft ? tpl(fromDraft.templateId) : tpl());
   if (!t) { toast(existing ? 'That visit’s template isn’t available on this phone' : 'No template to record with yet'); return; }
-  F = { t, id: existing ? existing.id : null, isNew: !existing, values: {}, dirty: false, dtEdited: false, gps: null, gpsErr: null, gpsWatch: null, gpsWaiters: [], clock: null, exportedAt: existing ? exportedAt(existing) : null, entry: existing };
+  F = { t, id: existing ? existing.id : null, isNew: !existing, locked: isLocked(existing), values: {}, dirty: false, dtEdited: false, gps: null, gpsErr: null, gpsWatch: null, gpsWaiters: [], clock: null, exportedAt: existing ? exportedAt(existing) : null, entry: existing };
   if (existing) {
     F.values = clone(existing.values || {});
   } else if (fromDraft) {
@@ -699,7 +708,8 @@ function openEntry(entryId, fromDraft) {
   for (const f of t.fields) if (f.type === 'autoid' && !F.values[f.id]) F.values[f.id] = newCode();
   openPanel(formHTML(), () => leaveForm());
   $$('#panel .scanf').forEach(el => renderScanField(el.dataset.f));
-  t.fields.filter(f => f.type === 'scan').forEach(f => getDetector(f.rule).catch(() => {}));
+  if (F.locked) $$('#form input, #form select, #form textarea').forEach(el => { el.disabled = true; }); // exported: view only
+  else t.fields.filter(f => f.type === 'scan').forEach(f => getDetector(f.rule).catch(() => {}));
   if (F.isNew && t.fields.some(f => f.type === 'gps')) startGps();
   if (F.isNew) F.clock = setInterval(updateDtChip, 15000);
   if (F.isNew && !fromDraft) {
@@ -712,8 +722,8 @@ function formHTML() {
   const t = F.t, e = F.entry;
   let chips = t.fields.filter(f => (TYPES[f.type] || {}).auto).map(f => {
     if (f.type === 'autoid') return `<span class="chip">ID <b>${esc(F.values[f.id])}</b></span>`;
-    if (f.type === 'gps') return `<button type="button" class="chip" id="gpsChip" data-act="gps">${esc(gpsLabel().text)}</button>`;
-    if (f.type === 'datetime') return `<button type="button" class="chip" id="dtChip" data-act="dt" data-fid="${esc(f.id)}">${esc(dtLabel(f))}</button>`;
+    if (f.type === 'gps') return `<button type="button" class="chip" id="gpsChip" data-act="gps" ${F.locked ? 'disabled' : ''}>${esc(gpsLabel().text)}</button>`;
+    if (f.type === 'datetime') return `<button type="button" class="chip" id="dtChip" data-act="dt" data-fid="${esc(f.id)}" ${F.locked ? 'disabled' : ''}>${esc(dtLabel(f))}</button>`;
     return '';
   }).join('');
   if (e && isAdmin() && e.accountId !== myAcc()) chips = `<span class="chip">By <b>${esc(accName(e.accountId))}</b></span>` + chips;
@@ -725,14 +735,18 @@ function formHTML() {
     body += fieldHTML(f);
   }
   flush();
-  let note = !F.isNew && F.exportedAt ? `<p class="note">Exported on ${esc(fmtDT(F.exportedAt))}. If you save changes, this visit goes into the next export again.</p>` : '';
-  const locked = e && !isAdmin() && e.adminExportedAt;
-  if (locked) note += '<p class="note">Your admin has already collected this visit, so it can’t be deleted. You can still edit it.</p>';
-  return `<div class="pbar"><button type="button" data-act="form-cancel">Cancel</button><h2>${F.isNew ? 'New visit' : 'Edit visit'}</h2><button type="button" class="save" data-act="form-save">Save</button></div>
+  const ro = F.locked;
+  let note = '';
+  if (ro && isAdmin()) note = e.adminExportedAt ? `Exported on ${esc(fmtDT(e.adminExportedAt))}, so it can’t be changed. Make any corrections in the exported Excel file.`
+    : `${esc(accName(e.accountId))} exported this visit on ${esc(fmtDT(e.selfExportedAt))}, so it can’t be changed. It is still new for your own export. Make any corrections in the exported Excel file.`;
+  else if (ro) note = e.selfExportedAt ? `Exported on ${esc(fmtDT(e.selfExportedAt))}, so it can’t be changed. If something is wrong, tell your admin.`
+    : `Your admin collected this visit on ${esc(fmtDT(e.adminExportedAt))}, so it can’t be changed. If something is wrong, tell your admin.`;
+  const canDelete = !F.isNew && (!ro || isAdmin());
+  return `<div class="pbar"><button type="button" data-act="form-cancel">${ro ? 'Close' : 'Cancel'}</button><h2>${F.isNew ? 'New visit' : ro ? (!isAdmin() && !e.selfExportedAt ? 'Collected visit' : 'Exported visit') : 'Edit visit'}</h2>${ro ? '<span></span>' : '<button type="button" class="save" data-act="form-save">Save</button>'}</div>
     ${chips ? `<div class="strip">${chips}</div>` : ''}
-    <div class="pbody"><div class="pin" id="form">${note}${body}
-      <button type="button" class="btn pink wide" data-act="form-save" style="margin-top:18px">Save visit</button>
-      ${F.isNew || locked ? '' : '<div class="delrow"><button type="button" class="btn danger wide" data-act="form-delete">Delete this visit</button></div>'}
+    <div class="pbody"><div class="pin${ro ? ' ro' : ''}" id="form">${note ? `<p class="note">${note}</p>` : ''}${body}
+      ${ro ? '' : '<button type="button" class="btn pink wide" data-act="form-save" style="margin-top:18px">Save visit</button>'}
+      ${canDelete ? '<div class="delrow"><button type="button" class="btn danger wide" data-act="form-delete">Delete this visit</button></div>' : ''}
     </div></div>`;
 }
 
@@ -866,8 +880,19 @@ function onFormInput(e) {
   saveDraft();
 }
 
+// A visit exported (or removed) while its form was open can't be saved any more.
+async function exportedMeanwhile() {
+  if (!F || F.isNew) return false;
+  const live = S.entries.find(x => x.id === F.id);
+  if (live && !isLocked(live)) return false;
+  F.saving = false;
+  await modal({ title: 'Already exported', html: `<p>${isAdmin() ? 'This visit was exported while it was open, so it can’t be changed. Make any corrections in the exported Excel file.' : 'This visit was exported while you had it open, so your change wasn’t saved. Tell your admin what needs changing.'}</p>` });
+  endForm();
+  return true;
+}
 async function saveEntry() {
-  if (!F || F.saving) return;
+  if (!F || F.saving || F.locked) return;
+  if (await exportedMeanwhile()) return;
   const t = F.t, vals = F.values;
   for (const f of t.fields) {
     if (f.type === 'text') { let v = String(vals[f.id] || '').trim(); if (f.caps) v = v.toUpperCase(); vals[f.id] = v; const el = $('#in_' + CSS.escape(f.id)); if (el) el.value = v; }
@@ -905,9 +930,9 @@ async function saveEntry() {
     const old = S.entries.find(x => x.id === F.id) || F.entry;
     oldVals = old.values;
     e = Object.assign({}, old, { values: vals, updatedAt: now });
-    if (F.dirty && (old.adminExportedAt || old.selfExportedAt)) Object.assign(e, { adminExportedAt: null, selfExportedAt: null, adminExportId: null, selfExportId: null, reExport: true });
   }
   delete e.pending;
+  if (await exportedMeanwhile()) return;
   commit([{ op: 'set', path: visitPath(e), data: visitDoc(e) }].concat(serialOps(e, t, oldVals)), 'Could not save the visit').catch(() => {});
   e.pending = true;
   const i = S.entries.findIndex(x => x.id === e.id);
@@ -940,9 +965,15 @@ function serialOps(e, t, oldVals) {
   after.forEach(r => {
     if (before.has(r)) return;
     const p = parseRange(r);
-    ops.push({ op: 'set', path: `serials/${e.id}_${r}`, data: { s: pad20(p.a), e: pad20(p.b), r, v: e.id, a: e.accountId, d: e.day || dayKey(e.createdAt || Date.now()) } });
+    ops.push({ op: 'set', path: `serials/${e.id}_${r}`, data: serialDoc(e, r, p) });
   });
   return ops;
+}
+// x = when the visit was first exported; the range is forgotten 60 days after that.
+function serialDoc(e, r, p) {
+  const d = { s: pad20(p.a), e: pad20(p.b), r, v: e.id, a: e.accountId, d: e.day || dayKey(e.createdAt || Date.now()) };
+  if (isLocked(e)) d.x = firstExport(e);
+  return d;
 }
 
 function endForm() {
@@ -967,9 +998,10 @@ async function deleteEntry() {
   if (!F || F.isNew) return;
   const e = S.entries.find(x => x.id === F.id);
   if (!e) return endForm();
-  if (!isAdmin() && e.adminExportedAt) { toast('Your admin has already collected this visit, so it can’t be deleted'); return; }
+  if (!isAdmin() && isLocked(e)) { toast('This visit has been exported, so it can’t be deleted'); return; }
   const other = isAdmin() && e.accountId !== myAcc();
-  if (!(await confirmBox('Delete this visit?', other ? `This deletes ${accName(e.accountId)}'s visit for everyone. This cannot be undone.` : 'It is removed for everyone on this account. This cannot be undone.', 'Delete', true))) return;
+  const already = isLocked(e) ? ' It stays in the files already exported.' : '';
+  if (!(await confirmBox('Delete this visit?', (other ? `This deletes ${accName(e.accountId)}'s visit for everyone. This cannot be undone.` : 'It is removed for everyone on this account. This cannot be undone.') + already, 'Delete', true))) return;
   commit([{ op: 'delete', path: visitPath(e) }].concat(serialOps(Object.assign({}, e, { values: {} }), tpl(e.templateId), e.values)), 'Could not delete the visit').catch(() => {});
   S.entries = S.entries.filter(x => x.id !== e.id);
   Object.keys(VQ).forEach(k => { VQ[k] = VQ[k].filter(x => x.id !== e.id); });
@@ -1559,6 +1591,10 @@ function markExported(by, groups) {
     S.exports.push({ id, accountId: g.acc.id, by, at, templateId: g.t.id, visitIds: g.fresh.map(e => e.id), count: g.fresh.length, fileName: g.fileName });
     g.fresh.forEach(e => {
       const patch = by === 'admin' ? { adminExportedAt: at, adminExportId: id, reExport: false } : { selfExportedAt: at, selfExportId: id };
+      if (!isLocked(e)) { // first export: start the 60-day clock on its scanned ranges
+        const x = Object.assign({}, e, patch);
+        rangesOf(g.t, e.values).forEach(r => ops.push({ op: 'set', path: `serials/${e.id}_${r}`, data: serialDoc(x, r, parseRange(r)) }));
+      }
       ops.push({ op: 'update', path: visitPath(e), data: patch });
       const live = S.entries.find(x => x.id === e.id);
       if (live) Object.assign(live, patch);
@@ -1896,6 +1932,7 @@ const ACTIONS = {
   more: () => { S.limit += 300; renderVisitList(); },
   'pick-tpl': () => pickTemplate(),
   'pick-person': () => pickPerson(),
+  'toggle-done': () => { const st = settings(); st.hideDone = !st.hideDone; setMeta('settings', st); S.limit = 150; VIEWS.visits(); },
   'tip-done': () => { try { localStorage.setItem('omni.tipDone', '1'); } catch (e) { /* ignore */ } VIEWS.visits(); },
   install: () => { if (S.installEvt) { S.installEvt.prompt(); S.installEvt = null; } },
   'form-save': () => saveEntry(),
@@ -1974,12 +2011,14 @@ const ACTIONS = {
   }
 };
 
+const LOCKED_ACTS = new Set(['form-save', 'scan', 'type-scan', 'unscan', 'gps', 'dt']);
 function bind() {
   document.addEventListener('click', e => {
     const tab = e.target.closest('#tabs button');
     if (tab) { show(tab.dataset.view); window.scrollTo(0, 0); return; }
     const a = e.target.closest('[data-act]');
     if (!a || a.disabled) return;
+    if (F && F.locked && LOCKED_ACTS.has(a.dataset.act)) return; // exported visit: view only
     const fn = ACTIONS[a.dataset.act];
     if (fn) fn(a, e);
   });
@@ -2099,6 +2138,37 @@ function unlistenVisits(acc) {
   S.exports = [].concat(...Object.values(EXQ));
   mergeVisits();
 }
+// Admin, about once a day: forgets scanned serial ranges of visits first exported more than 60 days ago.
+// (Visits themselves are kept.) The first time, it also dates the ranges of visits exported before 2.1.
+const KEEP_DAYS = 60;
+async function cleanupRanges() {
+  if (!isAdmin()) return;
+  const now = Date.now();
+  if (!LS.get('rangesDated', false)) {
+    try {
+      const ops = [];
+      for (const a of S.accounts) {
+        const seen = new Set();
+        for (const mark of ['adminExportedAt', 'selfExportedAt']) {
+          for (const v of await withTimeout(Cloud.query(`accounts/${a.id}/visits`, [[mark, '>', 0]], null, 2000), 30000)) {
+            if (seen.has(v.id)) continue;
+            seen.add(v.id);
+            const e = Object.assign({ id: v.id }, v.data, { accountId: a.id });
+            rangesOf(tpl(e.templateId), e.values).forEach(r => ops.push({ op: 'set', path: `serials/${e.id}_${r}`, data: serialDoc(e, r, parseRange(r)) }));
+          }
+        }
+      }
+      if (ops.length) await commit(ops, 'Could not date old scans');
+      LS.set('rangesDated', true);
+    } catch (e) { return; /* offline: tried again next time */ }
+  }
+  if (now - LS.get('lastCleanup', 0) < 864e5) return;
+  LS.set('lastCleanup', now);
+  try {
+    const old = await withTimeout(Cloud.query('serials', [['x', '<=', now - KEEP_DAYS * 864e5]], null, 400), 20000);
+    if (old.length) await commit(old.map(r => ({ op: 'delete', path: `serials/${r.id}` })), 'Could not clear old scans');
+  } catch (e) { /* tried again next time */ }
+}
 function startAdmin() {
   listen('accounts', () => Cloud.listenQuery('accounts', [], docs => {
     S.accounts = docs.map(d => Object.assign({}, d.data, { id: d.id })).sort(accSort);
@@ -2106,6 +2176,7 @@ function startAdmin() {
     S.accounts.forEach(a => { if (!L.has(`v:${a.id}:recent`)) listenVisits(a.id); });
     [...L.keys()].filter(k => k.startsWith('v:') && k.endsWith(':recent')).map(k => k.split(':')[1]).forEach(id => { if (!ids.has(id)) unlistenVisits(id); });
     if (S.person !== 'all' && !ids.has(S.person)) S.person = 'all';
+    if (!S.cleanupTimer) S.cleanupTimer = setTimeout(cleanupRanges, 20000);
     scheduleRender();
   }, onListenError));
   listen('devices', () => Cloud.listenQuery('devices', [], docs => { S.devices = docs.map(d => Object.assign({}, d.data, { id: d.id })); scheduleRender(); }, onListenError));

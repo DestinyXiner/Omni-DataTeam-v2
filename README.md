@@ -57,12 +57,17 @@ To use Omni Data as admin on a second device, go to **Team › Admin**, copy the
   - **Make a new link**: the old link stops working, and phones already joined stay joined.
   - **Switch an account off**: its phones stop working at once, and its visits are kept.
 - **Visits tab** (admin): choose **Everyone** or one person. Each visit shows whose it is.
+- **Hide exported** (everyone): a button at the top of the Visits list shows only visits not yet exported. Each phone remembers its own choice.
 - **Export** (admin): **Export all** makes one Excel file per person with their new visits, for example `Omni_Data_Ali_2026-12-25_1030.xlsx`. Each person can also be exported on their own.
 - **Export** (helper): makes `visit-details.xlsx` with their visits not yet exported. A helper exporting doesn't affect what's new for the admin.
-- **Rules for helpers:**
-  - Helpers can delete their own visits only until the admin has exported them.
-  - Editing a visit after it was exported sends it into the next export again.
+- **Exported visits are view only, for everyone (admin included):**
+  - Once a visit has been exported, by the admin or by the helper, it opens with **Close** instead of Save, and nothing can be changed. Make any corrections in the exported Excel file.
+  - This is enforced by the database rules too, so it holds even on a phone running an older version.
+  - If someone has a visit open while it is exported, their Save is refused with a message.
+  - Helpers can delete their own visits only until they are exported. The admin can still delete any visit.
+  - A visit the helper exported but you haven't yet shows **New · helper exported** for you. It is locked, but still goes into your next export.
 - **Duplicate scans:** a serial range scanned by anyone on the team triggers the warning. Helpers are only told "another account's visit", not whose.
+  - Each range is remembered until 60 days after its visit was first exported. After that the range is forgotten (the visit itself is kept). Your phone clears old ranges about once a day.
 - **Templates tab** (admin): edit fields when products change. Changes reach helpers' phones at once. **Remove template** hides it from everyone but keeps its visits, and you can bring it back.
 - **Settings › Save backup file** (admin): saves every template and every visit from everyone into one file.
 
@@ -75,7 +80,7 @@ To use Omni Data as admin on a second device, go to **Team › Admin**, copy the
 
 ## Updating the app later
 
-Upload the changed files (or simply all of them again). In `sw.js`, change the `VERSION` line (for example `omni-v2.0.1`). `config.js` is always fetched fresh, so changing it needs no version change.
+Upload the changed files (or simply all of them again). In `sw.js`, change the `VERSION` line (for example `omni-v2.1.1`). If `firestore.rules` changed, paste it into Firebase and click **Publish** too. `config.js` is always fetched fresh, so changing it needs no version change.
 
 ## Files
 
