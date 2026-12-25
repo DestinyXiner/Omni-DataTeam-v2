@@ -1,0 +1,85 @@
+# Omni Data 2 – admin and helpers
+
+Omni Data records store visits: store number, job type, GPS location, date and time, remarks, product quantities and SERIAL RANGE barcode scans. It exports them to Excel.
+
+Version 2 shares visits between phones through a free Google Firebase database:
+
+- **Admin (you):** sees, edits and exports everyone's visits, adds helpers, and chooses which templates each helper gets. The admin link works on up to 2 devices.
+- **Helpers:** each one joins with their own link. They see, edit and export only their own visits, using only the templates you give them. Their exports are always named `visit-details.xlsx`.
+- **Shared team account:** an account can allow 2 phones. Both phones see each other's visits within a second or two.
+- **No signal:** visits save on the phone and send themselves when the connection is back.
+
+## Setup, in this order (about 15 minutes, once)
+
+### 1. Create the Firebase database (free, no credit card)
+
+1. Go to <https://console.firebase.google.com> and sign in with your Google account.
+2. Click **Create a project**. Name it `omni-data`, turn **off** Google Analytics, and click **Create project**.
+3. In the left menu open **Databases & Storage › Firestore** and click **Create database**. If it asks for an edition, pick **Standard**. Choose the location **asia-southeast1 (Singapore)**, choose **Start in production mode**, then **Create**.
+4. Still in Firestore, open the **Rules** tab. Delete everything in the box and paste the whole content of `firestore.rules` from this folder. Click **Publish**.
+5. Open **Security › Authentication** (click **Get started** if it shows). On the **Sign-in method** tab, click **Anonymous**, switch it on, and click **Save**. (This lets each phone sign itself in. Nobody needs a password.)
+6. Click the gear icon next to **Project Overview**, then **Project settings**. Under **Your apps**, click the **</>** (web) icon. Name it `Omni Data`, leave Firebase Hosting unticked, and click **Register app**. On **Add Firebase SDK**, either tab works: a grey code box contains `const firebaseConfig = { ... }`.
+
+### 2. Firebase settings in config.js
+
+Already done: `config.js` holds the settings for the project **omni-data-676a1**. If you ever make a new Firebase project, replace the values in `config.js` with the new project's `firebaseConfig`.
+
+These values only identify your database. The rules you published are what protect the data.
+
+### 3. Upload to GitHub
+
+Upload **everything inside this folder** to your existing `omni-data` repository, replacing the old files. Use drag and drop from a computer, so the `vendor` and `icons` folders upload too. This includes `config.js` with your settings.
+
+### 4. Become the admin, on the phone that has your current visits
+
+Open Omni Data on **your phone** (the one with your current visits) while online, then tap **Reload** if it says "Omni Data was updated". It shows **Set up Omni Data**. Tap **Make this the admin**.
+
+Your visits and templates from the earlier version move into the database by themselves. Only the first device can do this; after that, setting up is closed for good.
+
+### 5. Add your helpers
+
+Go to the **Team** tab and tap **Add helper**. Fill in the name (for example "Ali", or "Team B" for the shared account), how many phones may use the account (2 for the shared team), and which templates they get. Then tap **Share** to send the join link, for example on Telegram.
+
+- **iPhone:** the link opens a page with a join code. The helper copies the code, adds Omni Data to the Home Screen, opens it from there, and pastes the code. iPhone keeps Home Screen apps separate from Safari, which is why the code is pasted inside the app.
+- **Android:** the link joins straight away.
+
+To use Omni Data as admin on a second device, go to **Team › Admin**, copy the admin link and open it there. Keep the admin link to yourself.
+
+## Everyday use
+
+- **Team tab** (admin):
+  - Change a helper's templates or phone limit.
+  - Remove a phone, for example when a helper changes phone. They then join again with the same link.
+  - **Make a new link**: the old link stops working, and phones already joined stay joined.
+  - **Switch an account off**: its phones stop working at once, and its visits are kept.
+- **Visits tab** (admin): choose **Everyone** or one person. Each visit shows whose it is.
+- **Export** (admin): **Export all** makes one Excel file per person with their new visits, for example `Omni_Data_Ali_2026-12-25_1030.xlsx`. Each person can also be exported on their own.
+- **Export** (helper): makes `visit-details.xlsx` with their visits not yet exported. A helper exporting doesn't affect what's new for the admin.
+- **Rules for helpers:**
+  - Helpers can delete their own visits only until the admin has exported them.
+  - Editing a visit after it was exported sends it into the next export again.
+- **Duplicate scans:** a serial range scanned by anyone on the team triggers the warning. Helpers are only told "another account's visit", not whose.
+- **Templates tab** (admin): edit fields when products change. Changes reach helpers' phones at once. **Remove template** hides it from everyone but keeps its visits, and you can bring it back.
+- **Settings › Save backup file** (admin): saves every template and every visit from everyone into one file.
+
+## If something doesn't work
+
+- **"One setup step left":** `config.js` still says `null`. Do step 2 and upload `config.js` again.
+- **"Could not sign this phone in":** check the internet connection. Also check that **Anonymous** sign-in is switched on (Security › Authentication › Sign-in method).
+- **Visits don't appear on other phones:** check the rules were published (Databases & Storage › Firestore › Rules).
+- **Scanning won't start:** Settings › Check scanner shows which part is missing.
+
+## Updating the app later
+
+Upload the changed files. In `sw.js`, change the `VERSION` line (for example `omni-v2.0.1`). `config.js` is always fetched fresh, so changing it needs no version change.
+
+## Files
+
+- `index.html`, `app.css`, `app.js`: the app
+- `cloud.js`: connection to the Firebase database
+- `config.js`: which Firebase database to use (your settings)
+- `firestore.rules`: security rules to paste into Firebase
+- `xlsx.js`: writes the Excel files
+- `sw.js`: lets the app open with no signal
+- `manifest.webmanifest`, `icons/`: home-screen name and icon
+- `vendor/`: Firebase, the barcode readers and the font, bundled so everything works offline (licences in `vendor/LICENSES.txt`)
