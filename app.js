@@ -3,7 +3,7 @@
    so it works without signal and sends its changes when the connection is back. */
 'use strict';
 
-const APP_VERSION = '2.1.0';
+const APP_VERSION = '2.2.0';
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => Array.from(r.querySelectorAll(s));
 const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -111,7 +111,7 @@ const entriesOf = tid => S.entries.filter(e => e.templateId === tid);
 const exportCols = t => t.fields.filter(f => !(TYPES[f.type] || {}).noExport);
 const isAdmin = () => !!(S.me && S.me.role === 'admin');
 const myAcc = () => (S.me ? S.me.accountId : null);
-const exportedAt = e => (isAdmin() ? e.adminExportedAt : e.selfExportedAt) || null;
+const exportedAt = e => e.adminExportedAt || null; // only the admin exports (helper exports from before 2.2 still lock)
 // Once a visit has been exported (by the admin, or by its own account), nobody can change it.
 const isLocked = e => !!(e && (e.adminExportedAt || e.selfExportedAt));
 const firstExport = e => Math.min(e.adminExportedAt || Infinity, e.selfExportedAt || Infinity);
@@ -263,7 +263,7 @@ const setMain = html => { $('#main').innerHTML = html; };
 
 function show(view) {
   if (!S.me || !S.started) return;
-  const tabs = isAdmin() ? ['visits', 'export', 'templates', 'team', 'settings'] : ['visits', 'export', 'settings'];
+  const tabs = isAdmin() ? ['visits', 'export', 'templates', 'team', 'settings'] : ['visits', 'settings']; // only the admin exports
   if (!tabs.includes(view)) view = 'visits';
   S.view = view;
   $('#tabs').hidden = false;
@@ -316,8 +316,8 @@ function renderVisitsTop() {
   const nNew = list.filter(e => !exportedAt(e)).length;
   const who = isAdmin() ? `<button type="button" class="tchip" data-act="pick-person" aria-label="Choose whose visits to show">${esc(S.person === 'all' ? 'Everyone' : accName(S.person))} ▾</button>` : '';
   setTop(`<div class="hrow"><h1>Visits</h1>${syncLabel()}</div>
-    <div class="chiprow"><button type="button" class="tchip" data-act="pick-tpl" aria-label="Change template">${esc(t.name)} ▾</button>${who}<button type="button" class="tchip tog${hideDone() ? ' on' : ''}" data-act="toggle-done" aria-pressed="${hideDone()}">${hideDone() ? '✓ ' : ''}Hide exported</button></div>
-    <div class="stats"><div><b>${nToday}</b><span>today</span></div><div><b class="${nNew ? 'hot' : ''}">${nNew}</b><span>not exported</span></div><div><b>${hideDone() ? list.filter(e => !isDone(e)).length : list.length}</b><span>in the list</span></div></div>`);
+    <div class="chiprow"><button type="button" class="tchip" data-act="pick-tpl" aria-label="Change template">${esc(t.name)} ▾</button>${who}<button type="button" class="tchip tog${hideDone() ? ' on' : ''}" data-act="toggle-done" aria-pressed="${hideDone()}">${hideDone() ? '✓ ' : ''}Hide ${isAdmin() ? 'exported' : 'collected'}</button></div>
+    <div class="stats"><div><b>${nToday}</b><span>today</span></div><div><b class="${nNew ? 'hot' : ''}">${nNew}</b><span>${isAdmin() ? 'not exported' : 'not collected'}</span></div><div><b>${hideDone() ? list.filter(e => !isDone(e)).length : list.length}</b><span>in the list</span></div></div>`);
 }
 
 function entryTitle(t, e) {
@@ -354,7 +354,7 @@ function renderVisitList() {
   if (hideDone()) list = list.filter(e => !isDone(e));
   if (q) list = list.filter(e => searchText(t, e).includes(q) || (isAdmin() && accName(e.accountId).toLowerCase().includes(q)));
   if (!list.length) {
-    box.innerHTML = q ? `<p class="empty">No visits match “${esc(S.search)}”.</p>` : hideDone() && visibleEntries(t.id).length ? '<div class="empty"><b>Nothing waiting</b>Every visit here has been exported. Tap “Hide exported” to see them.</div>' : `<div class="empty"><b>No visits yet</b>Tap <b style="display:inline;font-size:inherit">New visit</b> when you reach a store.</div>`;
+    box.innerHTML = q ? `<p class="empty">No visits match “${esc(S.search)}”.</p>` : hideDone() && visibleEntries(t.id).length ? `<div class="empty"><b>Nothing waiting</b>Every visit here has been ${isAdmin() ? 'exported' : 'collected'}. Tap “Hide ${isAdmin() ? 'exported' : 'collected'}” to see them.</div>` : `<div class="empty"><b>No visits yet</b>Tap <b style="display:inline;font-size:inherit">New visit</b> when you reach a store.</div>`;
     return;
   }
   const dd = t.fields.find(f => f.type === 'dropdown');
@@ -366,35 +366,18 @@ function renderVisitList() {
     if (k !== cur) { cur = k; html += `<h3 class="day">${esc(dayLabel(k))}</h3>`; }
     const job = dd ? e.values[dd.id] : '';
     const x = exportedAt(e);
-    const tag = e.pending ? '<span class="tag wait">Waiting to send</span>' : x ? '<span class="tag done">Exported</span>'
-      : !isAdmin() && e.adminExportedAt ? '<span class="tag done">Collected</span>'
-      : isAdmin() && e.selfExportedAt ? '<span class="tag new">New · helper exported</span>'
+    const tag = e.pending ? '<span class="tag wait">Waiting to send</span>' : x ? `<span class="tag done">${isAdmin() ? 'Exported' : 'Collected'}</span>`
+      : e.selfExportedAt ? `<span class="tag new">${isAdmin() ? 'New · helper exported' : 'Exported by you'}</span>`
       : e.reExport ? '<span class="tag new">Edited · will export again</span>' : '<span class="tag new">New</span>';
     const who = showWho ? `<span class="who">${esc(accName(e.accountId))}</span>` : '';
     html += `<button type="button" class="visit" data-act="edit" data-id="${esc(e.id)}"><span class="st">${esc(entryTitle(t, e))}${job ? `<span class="pill">${esc(job)}</span>` : ''}</span><span class="tm">${fmtTime(when)}</span><span class="sm">${who}${esc(entrySummary(t, e))}</span><span class="tg">${tag}</span></button>`;
   }
   if (list.length > S.limit) html += `<button type="button" class="btn ghost more" data-act="more">Show more (${list.length - S.limit})</button>`;
-  html += `<p class="muted small" style="text-align:center;margin-top:18px">${hideDone() ? 'Only visits not yet exported.' : 'Shows the last 31 days, plus anything not exported yet.'}</p>`;
+  html += `<p class="muted small" style="text-align:center;margin-top:18px">${hideDone() ? `Only visits not yet ${isAdmin() ? 'exported' : 'collected'}.` : `Shows the last 31 days, plus anything not ${isAdmin() ? 'exported' : 'collected'} yet.`}</p>`;
   box.innerHTML = html;
 }
 
-VIEWS.export = () => (isAdmin() ? exportViewAdmin() : exportViewHelper());
-function exportViewHelper() {
-  setTop(`<h1>Export</h1><p class="sub">Your visits that haven't been exported yet go into <b>visit-details.xlsx</b>.</p>`);
-  let html = '';
-  for (const t of S.templates) {
-    const fresh = entriesOf(t.id).filter(e => e.accountId === myAcc() && !e.selfExportedAt);
-    if (t.archived && !fresh.length) continue;
-    const last = S.exports.filter(x => x.templateId === t.id && x.by === 'self').sort((a, b) => b.at - a.at)[0];
-    const n = fresh.length;
-    html += `<div class="card"><div class="exphead"><div><h2>${esc(t.name)}</h2><p class="muted small">${last ? `Last export ${esc(fmtDT(last.at))} (${plural(last.count, 'visit')})` : 'Not exported yet'}</p></div><div class="big ${n ? 'hot' : ''}">${n}<small>new</small></div></div>
-      <button type="button" class="btn pink wide" data-act="export" data-tid="${esc(t.id)}" ${n ? '' : 'disabled'}>${n ? `Export ${plural(n, 'visit')} to Excel` : 'Nothing new to export'}</button>
-      ${n ? `<button type="button" class="link" data-act="export-dl" data-tid="${esc(t.id)}">Save file to phone instead of sharing</button>` : ''}</div>`;
-  }
-  if (!html) html = '<div class="empty"><b>Nothing to export</b>Your admin hasn’t given you a template yet.</div>';
-  html += exportHistory(S.exports.filter(x => x.by === 'self'));
-  setMain(html);
-}
+VIEWS.export = () => exportViewAdmin(); // helpers have no Export tab
 function adminGroups() {
   const out = [];
   for (const a of S.accounts) {
@@ -452,7 +435,7 @@ VIEWS.settings = () => {
   const s = settings();
   const a = S.me.account || {};
   const d = S.me.device || {};
-  setMain(`<div class="card"><h2>${esc(a.name || '')}</h2><p class="muted small">${isAdmin() ? 'Admin: sees and exports everyone’s visits' : 'Helper: sees and exports only this account’s visits'}</p>
+  setMain(`<div class="card"><h2>${esc(a.name || '')}</h2><p class="muted small">${isAdmin() ? 'Admin: sees and exports everyone’s visits' : 'Helper: adds, edits and sees only this account’s visits. Your admin exports them.'}</p>
       <p class="muted small">This phone: ${esc(d.name || deviceName())}${d.joinedAt ? `, joined ${esc(fmtDate(d.joinedAt))}` : ''} · ${syncLabel().replace(/<[^>]+>/g, '')}</p></div>
     <div class="card">
       <label class="tgl"><span><b>Beep on scan</b><small>Muted when the phone is on silent</small></span><input type="checkbox" data-set="sound" ${s.sound ? 'checked' : ''}></label>
@@ -739,10 +722,10 @@ function formHTML() {
   let note = '';
   if (ro && isAdmin()) note = e.adminExportedAt ? `Exported on ${esc(fmtDT(e.adminExportedAt))}, so it can’t be changed. Make any corrections in the exported Excel file.`
     : `${esc(accName(e.accountId))} exported this visit on ${esc(fmtDT(e.selfExportedAt))}, so it can’t be changed. It is still new for your own export. Make any corrections in the exported Excel file.`;
-  else if (ro) note = e.selfExportedAt ? `Exported on ${esc(fmtDT(e.selfExportedAt))}, so it can’t be changed. If something is wrong, tell your admin.`
-    : `Your admin collected this visit on ${esc(fmtDT(e.adminExportedAt))}, so it can’t be changed. If something is wrong, tell your admin.`;
+  else if (ro) note = e.adminExportedAt ? `Your admin collected this visit on ${esc(fmtDT(e.adminExportedAt))}, so it can’t be changed. If something is wrong, tell your admin.`
+    : `You exported this visit on ${esc(fmtDT(e.selfExportedAt))}, so it can’t be changed. If something is wrong, tell your admin.`;
   const canDelete = !F.isNew && (!ro || isAdmin());
-  return `<div class="pbar"><button type="button" data-act="form-cancel">${ro ? 'Close' : 'Cancel'}</button><h2>${F.isNew ? 'New visit' : ro ? (!isAdmin() && !e.selfExportedAt ? 'Collected visit' : 'Exported visit') : 'Edit visit'}</h2>${ro ? '<span></span>' : '<button type="button" class="save" data-act="form-save">Save</button>'}</div>
+  return `<div class="pbar"><button type="button" data-act="form-cancel">${ro ? 'Close' : 'Cancel'}</button><h2>${F.isNew ? 'New visit' : ro ? (!isAdmin() && e.adminExportedAt ? 'Collected visit' : 'Exported visit') : 'Edit visit'}</h2>${ro ? '<span></span>' : '<button type="button" class="save" data-act="form-save">Save</button>'}</div>
     ${chips ? `<div class="strip">${chips}</div>` : ''}
     <div class="pbody"><div class="pin${ro ? ' ro' : ''}" id="form">${note ? `<p class="note">${note}</p>` : ''}${body}
       ${ro ? '' : '<button type="button" class="btn pink wide" data-act="form-save" style="margin-top:18px">Save visit</button>'}
@@ -886,7 +869,7 @@ async function exportedMeanwhile() {
   const live = S.entries.find(x => x.id === F.id);
   if (live && !isLocked(live)) return false;
   F.saving = false;
-  await modal({ title: 'Already exported', html: `<p>${isAdmin() ? 'This visit was exported while it was open, so it can’t be changed. Make any corrections in the exported Excel file.' : 'This visit was exported while you had it open, so your change wasn’t saved. Tell your admin what needs changing.'}</p>` });
+  await modal({ title: isAdmin() ? 'Already exported' : 'Already collected', html: `<p>${isAdmin() ? 'This visit was exported while it was open, so it can’t be changed. Make any corrections in the exported Excel file.' : 'Your admin collected this visit while you had it open, so your change wasn’t saved. Tell your admin what needs changing.'}</p>` });
   endForm();
   return true;
 }
@@ -998,7 +981,7 @@ async function deleteEntry() {
   if (!F || F.isNew) return;
   const e = S.entries.find(x => x.id === F.id);
   if (!e) return endForm();
-  if (!isAdmin() && isLocked(e)) { toast('This visit has been exported, so it can’t be deleted'); return; }
+  if (!isAdmin() && isLocked(e)) { toast(e.adminExportedAt ? 'Your admin has collected this visit, so it can’t be deleted' : 'This visit has been exported, so it can’t be deleted'); return; }
   const other = isAdmin() && e.accountId !== myAcc();
   const already = isLocked(e) ? ' It stays in the files already exported.' : '';
   if (!(await confirmBox('Delete this visit?', (other ? `This deletes ${accName(e.accountId)}'s visit for everyone. This cannot be undone.` : 'It is removed for everyone on this account. This cannot be undone.') + already, 'Delete', true))) return;
@@ -1552,17 +1535,6 @@ function makeFile(t, entries, fileName) {
   const name = fileName || `${sheetName.replace(/[^A-Za-z0-9_-]+/g, '_')}_${fileStamp()}.xlsx`;
   return new File([bytes], name, { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
 }
-function doExport(tid, forceDownload) {
-  const t = tpl(tid);
-  if (!t) return;
-  const fresh = entriesOf(t.id).filter(e => e.accountId === myAcc() && !e.selfExportedAt);
-  if (!fresh.length) return;
-  const file = makeFile(t, fresh, 'visit-details.xlsx');
-  shareFiles([file], forceDownload).then(ok => {
-    if (!ok) { toast('Export cancelled. Nothing was marked as exported.'); return; }
-    markExported('self', [{ acc: { id: myAcc() }, t, fresh, fileName: file.name }]);
-  });
-}
 const safeName = s => String(s || '').replace(/[^A-Za-z0-9 _.-]+/g, '').trim().replace(/\s+/g, '_') || 'Helper';
 function doAdminExport(groups, forceDownload) {
   if (!groups.length) return;
@@ -1950,8 +1922,6 @@ const ACTIONS = {
   },
   gps: () => gpsChipTap(),
   dt: el => editDateTime(el.dataset.fid),
-  export: el => doExport(el.dataset.tid, false),
-  'export-dl': el => doExport(el.dataset.tid, true),
   'export-all': () => doAdminExport(adminGroups(), false),
   'export-all-dl': () => doAdminExport(adminGroups(), true),
   'export-one': el => doAdminExport(adminGroups().filter(g => g.acc.id === el.dataset.acc && g.t.id === el.dataset.tid), false),
@@ -2122,11 +2092,11 @@ function mergeVisits() {
 function listenVisits(acc) {
   const cutoff = Date.now() - 31 * 864e5;
   const coll = `accounts/${acc}/visits`;
-  const mark = isAdmin() ? 'adminExportedAt' : 'selfExportedAt';
   const take = key => docs => { VQ[key] = docs.map(d => Object.assign({}, d.data, { id: d.id, accountId: acc, pending: !!d.pending })); mergeVisits(); };
   listen(`v:${acc}:recent`, () => Cloud.listenQuery(coll, [['createdAt', '>=', cutoff]], take(`v:${acc}:recent`), onListenError));
-  listen(`v:${acc}:new`, () => Cloud.listenQuery(coll, [[mark, '==', null]], take(`v:${acc}:new`), onListenError));
-  listen(`x:${acc}`, () => Cloud.listenQuery(`accounts/${acc}/exports`, [['by', '==', isAdmin() ? 'admin' : 'self']], docs => {
+  listen(`v:${acc}:new`, () => Cloud.listenQuery(coll, [['adminExportedAt', '==', null]], take(`v:${acc}:new`), onListenError));
+  if (!isAdmin()) return; // only the admin exports
+  listen(`x:${acc}`, () => Cloud.listenQuery(`accounts/${acc}/exports`, [['by', '==', 'admin']], docs => {
     EXQ[acc] = docs.map(d => Object.assign({}, d.data, { id: d.id, accountId: acc }));
     S.exports = [].concat(...Object.values(EXQ));
     scheduleRender();

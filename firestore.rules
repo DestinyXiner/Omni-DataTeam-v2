@@ -7,7 +7,7 @@ rules_version = '2';
 // a document in /devices/{its id}. It gets one by using a join code (or, only once ever,
 // by setting up the database and becoming the admin).
 // Helpers can only reach their own account's visits and the templates assigned to them.
-// The admin account can reach everything.
+// Only the admin exports. The admin account can reach everything.
 
 service cloud.firestore {
   match /databases/{database}/documents {
@@ -56,29 +56,26 @@ service cloud.firestore {
           || (owns(acc)
               && request.resource.data.accountId == acc
               && request.resource.data.templateId in get(accPath(acc)).data.templateIds);
-        // A visit can be edited until it is exported (by the admin, or by its own account).
-        // After that it is view only: the only changes allowed are the export marks.
+        // A visit can be edited until it is exported (by the admin; or, before version 2.2, by its
+        // own account). After that it is view only: the only change allowed is the admin's export mark.
         allow update: if (resource.data.adminExportedAt == null && resource.data.selfExportedAt == null
             && (isAdmin()
                 || (owns(acc)
                     && request.resource.data.accountId == acc
                     && request.resource.data.templateId == resource.data.templateId
-                    && request.resource.data.adminExportedAt == null)))
+                    && request.resource.data.adminExportedAt == null
+                    && request.resource.data.selfExportedAt == null)))
           || (isAdmin()
               && request.resource.data.adminExportedAt != null
-              && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['adminExportedAt', 'adminExportId', 'reExport']))
-          || (owns(acc)
-              && request.resource.data.selfExportedAt != null
-              && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['selfExportedAt', 'selfExportId']));
+              && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['adminExportedAt', 'adminExportId', 'reExport']));
         // Helpers may delete their own visits until they are exported. The admin can always delete.
         allow delete: if isAdmin()
           || (owns(acc) && resource.data.adminExportedAt == null && resource.data.selfExportedAt == null);
       }
 
+      // Export history. Only the admin exports.
       match /exports/{exp} {
-        allow read: if isAdmin() || owns(acc);
-        allow create: if isAdmin() || (owns(acc) && request.resource.data.by == 'self');
-        allow update, delete: if isAdmin();
+        allow read, write: if isAdmin();
       }
     }
 
