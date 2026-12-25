@@ -28,13 +28,17 @@ These values only identify your database. The rules you published are what prote
 
 ### 3. Upload to GitHub
 
-Upload **everything inside this folder** to your existing `omni-data` repository, replacing the old files. Use drag and drop from a computer, so the `vendor` and `icons` folders upload too. This includes `config.js` with your settings.
+Upload **all the files in this folder** to your GitHub repository (there are no sub-folders), replacing any old ones with the same names. Select them all, drag them onto the repository's **Add file › Upload files** page, then click **Commit changes**.
 
-### 4. Become the admin, on the phone that has your current visits
+### 4. Become the admin on your iPhone
 
-Open Omni Data on **your phone** (the one with your current visits) while online, then tap **Reload** if it says "Omni Data was updated". It shows **Set up Omni Data**. Tap **Make this the admin**.
+Open the new Omni Data link in Safari on your iPhone, add it to the Home Screen, and open it from there. It shows **Set up Omni Data**. Tap **Make this the admin**. Only the first device can do this; after that, setting up is closed for good.
 
-Your visits and templates from the earlier version move into the database by themselves. Only the first device can do this; after that, setting up is closed for good.
+**Bringing over your earlier visits:** the new version has its own address, and iPhone keeps each Home Screen app's data separate. So:
+1. In the **old** Omni Data app, go to **Settings › Save backup file** and save it to Files.
+2. In the **new** app, go to **Settings › Import backup from the earlier version** and choose that file.
+
+Its visits are added to your admin account, and visits you had already exported stay marked as exported.
 
 ### 5. Add your helpers
 
@@ -71,7 +75,7 @@ To use Omni Data as admin on a second device, go to **Team › Admin**, copy the
 
 ## Updating the app later
 
-Upload the changed files. In `sw.js`, change the `VERSION` line (for example `omni-v2.0.1`). `config.js` is always fetched fresh, so changing it needs no version change.
+Upload the changed files (or simply all of them again). In `sw.js`, change the `VERSION` line (for example `omni-v2.0.1`). `config.js` is always fetched fresh, so changing it needs no version change.
 
 ## Files
 
@@ -81,5 +85,5 @@ Upload the changed files. In `sw.js`, change the `VERSION` line (for example `om
 - `firestore.rules`: security rules to paste into Firebase
 - `xlsx.js`: writes the Excel files
 - `sw.js`: lets the app open with no signal
-- `manifest.webmanifest`, `icons/`: home-screen name and icon
-- `vendor/`: Firebase, the barcode readers and the font, bundled so everything works offline (licences in `vendor/LICENSES.txt`)
+- `manifest.webmanifest`, `icon-*.png`, `favicon-32.png`: home-screen name and icon
+- `firebase.js`, `barcode-detector.js`, `zxing_reader.wasm`, `quagga.min.js`, `zxing-js.min.js`, `hg-*.woff2`: Firebase, the barcode readers and the font, bundled so everything works offline (licences in `LICENSES.txt`)

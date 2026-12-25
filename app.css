@@ -1,6 +1,6 @@
-@font-face{font-family:"HG";src:url(vendor/fonts/hg-400.woff2) format("woff2");font-weight:400;font-display:swap}
-@font-face{font-family:"HG";src:url(vendor/fonts/hg-600.woff2) format("woff2");font-weight:600;font-display:swap}
-@font-face{font-family:"HG";src:url(vendor/fonts/hg-700.woff2) format("woff2");font-weight:700;font-display:swap}
+@font-face{font-family:"HG";src:url(hg-400.woff2) format("woff2");font-weight:400;font-display:swap}
+@font-face{font-family:"HG";src:url(hg-600.woff2) format("woff2");font-weight:600;font-display:swap}
+@font-face{font-family:"HG";src:url(hg-700.woff2) format("woff2");font-weight:700;font-display:swap}
 
 :root{
   --navy:#071d36;--navy2:#103152;--sky:#a6eef2;--accent:#40ece6;--accent-ink:#0b7c84;

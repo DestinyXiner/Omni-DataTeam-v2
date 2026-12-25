@@ -28,7 +28,7 @@ const Cloud = window.OMNI_TEST_BACKEND || (() => {
   return {
     kind: 'firebase',
     async init(config) {
-      F = await import('./vendor/firebase.js');
+      F = await import('./firebase.js');
       const app = F.initializeApp(config);
       auth = F.initializeAuth(app, { persistence: [F.indexedDBLocalPersistence, F.browserLocalPersistence] });
       try {

@@ -1,11 +1,11 @@
 /* Offline support: keeps every app file on the phone so Omni Data opens without signal.
    Change VERSION whenever any file changes, so phones pick up the new files. */
-const VERSION = 'omni-v2.0.0';
+const VERSION = 'omni-v2.0.1';
 const FILES = [
-  './', 'index.html', 'app.css', 'app.js', 'xlsx.js', 'cloud.js', 'config.js', 'manifest.webmanifest', 'vendor/firebase.js',
-  'vendor/barcode-detector.js', 'vendor/zxing_reader.wasm', 'vendor/zxing-js.min.js', 'vendor/quagga.min.js',
-  'vendor/fonts/hg-400.woff2', 'vendor/fonts/hg-600.woff2', 'vendor/fonts/hg-700.woff2',
-  'icons/icon-180.png', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/icon-maskable-512.png', 'icons/favicon-32.png'
+  './', 'index.html', 'app.css', 'app.js', 'xlsx.js', 'cloud.js', 'config.js', 'manifest.webmanifest', 'firebase.js',
+  'barcode-detector.js', 'zxing_reader.wasm', 'zxing-js.min.js', 'quagga.min.js',
+  'hg-400.woff2', 'hg-600.woff2', 'hg-700.woff2',
+  'icon-180.png', 'icon-192.png', 'icon-512.png', 'icon-maskable-512.png', 'favicon-32.png'
 ];
 
 self.addEventListener('install', e => {

@@ -3,7 +3,7 @@
    so it works without signal and sends its changes when the connection is back. */
 'use strict';
 
-const APP_VERSION = '2.0.0';
+const APP_VERSION = '2.0.1';
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => Array.from(r.querySelectorAll(s));
 const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -452,7 +452,9 @@ VIEWS.settings = () => {
     <div class="card"><h2>Scanner check</h2><p class="muted small">If scanning won't start, this shows which part is missing or blocked.</p>
       <div class="row" style="margin-top:12px"><button type="button" class="btn ghost" data-act="check">Check scanner</button></div><div id="chk" class="small"></div></div>
     ${isAdmin() ? `<div class="card"><h2>Backup</h2><p class="muted small">Saves every template and every visit from everyone into one file. Keep one somewhere safe now and then.</p>
-      <div class="row" style="margin-top:12px"><button type="button" class="btn pink" data-act="backup">Save backup file</button>${S.oldCount ? '<button type="button" class="btn ghost" data-act="import-old">Move in visits from the earlier version</button>' : ''}</div></div>` : ''}`);
+      <div class="row" style="margin-top:12px"><button type="button" class="btn pink" data-act="backup">Save backup file</button>${S.oldCount ? '<button type="button" class="btn ghost" data-act="import-old">Move in visits from the earlier version</button>' : ''}</div></div>
+    <div class="card"><h2>Visits from the earlier version</h2><p class="muted small">In the old Omni Data app, go to Settings › Save backup file and save it to Files. Then tap below and choose that file. Its visits and templates are added to your admin account.</p>
+      <div class="row" style="margin-top:12px"><button type="button" class="btn ghost" data-act="import-backup">Import backup from the earlier version</button></div></div>` : ''}`);
 };
 
 /* ---------------- team (admin) ---------------- */
@@ -1041,8 +1043,8 @@ function beep(ok) {
 
 /* Barcode readers, tried in this order:
    1. the phone's own reader (Android Chrome has one),
-   2. the fast WebAssembly reader in vendor/ (with an online copy on jsDelivr as backup),
-   3. plain-JavaScript backup readers in vendor/ (Quagga2 for barcodes, ZXing-js for QR codes),
+   2. the fast WebAssembly reader bundled with the app (with an online copy on jsDelivr as backup),
+   3. plain-JavaScript backup readers bundled with the app (Quagga2 for barcodes, ZXing-js for QR codes),
       for phones where WebAssembly is blocked (e.g. iPhone Lockdown Mode). */
 const CDN = {
   bd: 'https://cdn.jsdelivr.net/npm/barcode-detector@3.2.6/dist/iife/ponyfill.js',
@@ -1084,10 +1086,10 @@ function blankCanvas() {
 }
 async function tryWasmEngine() {
   if (typeof WebAssembly !== 'object') { ENGINE.problems.push('WebAssembly is switched off on this phone (Lockdown Mode or a security setting)'); return null; }
-  const api = await loadLocalOrOnline('vendor/barcode-detector.js', CDN.bd, 'BarcodeDetectionAPI');
+  const api = await loadLocalOrOnline('barcode-detector.js', CDN.bd, 'BarcodeDetectionAPI');
   if (!api) return null;
-  const local = new URL('vendor/zxing_reader.wasm', location.href).href;
-  for (const [url, label] of [[local, 'vendor/zxing_reader.wasm'], [CDN.wasm, 'online copy of zxing_reader.wasm']]) {
+  const local = new URL('zxing_reader.wasm', location.href).href;
+  for (const [url, label] of [[local, 'zxing_reader.wasm'], [CDN.wasm, 'online copy of zxing_reader.wasm']]) {
     try {
       if (api.purgeZXingModule) api.purgeZXingModule();
       await api.prepareZXingModule({ overrides: { locateFile: (path, prefix) => (path.endsWith('.wasm') ? url : prefix + path) }, fireImmediately: true });
@@ -1095,15 +1097,15 @@ async function tryWasmEngine() {
       ENGINE.name = url === local ? 'Fast scanner (WebAssembly)' : 'Fast scanner (online copy)';
       return api;
     } catch (e) {
-      const st = url === local ? await fileStatus('vendor/zxing_reader.wasm') : 'ok';
+      const st = url === local ? await fileStatus('zxing_reader.wasm') : 'ok';
       ENGINE.problems.push(`${label}: ${st === 'ok' ? shortErr(e) : st}`);
     }
   }
   return null;
 }
 async function tryJsEngine() {
-  const Q = await loadLocalOrOnline('vendor/quagga.min.js', CDN.quagga, 'Quagga');
-  const Z = await loadLocalOrOnline('vendor/zxing-js.min.js', CDN.zjs, 'ZXing');
+  const Q = await loadLocalOrOnline('quagga.min.js', CDN.quagga, 'Quagga');
+  const Z = await loadLocalOrOnline('zxing-js.min.js', CDN.zjs, 'ZXing');
   if (!Q && !Z) return null;
   ENGINE.name = 'Backup scanner (JavaScript)';
   return { Q, Z };
@@ -1194,7 +1196,7 @@ function scannerProblem() {
   const p = ENGINE.problems;
   if (location.protocol === 'file:') return 'Open Omni Data from its https:// GitHub link, not from the file. Tap “Type it” for now.';
   const missing = p.filter(x => /missing \(HTTP/.test(x)).map(x => x.split(':')[0]);
-  if (missing.length) return `Files missing on the website: ${missing.join(', ')}. Upload the whole vendor folder to GitHub again. Tap “Type it” for now.`;
+  if (missing.length) return `Files missing on the website: ${missing.join(', ')}. Upload all the Omni Data files to GitHub again. Tap “Type it” for now.`;
   if (p.some(x => /no connection/.test(x))) return 'The scanner needs the internet once to download. Connect, then tap Scan again. Tap “Type it” for now.';
   return `The scanner could not start (${p.slice(-2).join('; ') || 'unknown reason'}). Tap “Type it” for now.`;
 }
@@ -1840,8 +1842,8 @@ const fixJobDefault = t => {
   return t;
 };
 // Moves visits saved by the earlier phone-only version into this admin account.
-async function importOld(old) {
-  if (!old || LS.get('oldImported', false) || !isAdmin()) return 0;
+async function importOld(old, force) {
+  if (!old || (!force && LS.get('oldImported', false)) || !isAdmin()) return 0;
   const ops = [];
   const have = new Set(S.templates.map(t => t.id));
   const oldT = old.templates || [];
@@ -1860,6 +1862,19 @@ async function importOld(old) {
   S.oldCount = 0;
   if (ops.length) commit(ops, 'Could not move the earlier visits').catch(() => {});
   return (old.entries || []).length;
+}
+// A backup file saved by the earlier phone-only version (Settings › Save backup file there).
+async function importBackupFile(text) {
+  let d = null;
+  try { d = JSON.parse(text); } catch (e) { /* not JSON */ }
+  if (!d || d.omniBackup !== 1 || !Array.isArray(d.entries)) { toast('That isn’t a backup file from the earlier Omni Data'); return; }
+  const have = new Set(S.entries.map(e => e.id));
+  const fresh = d.entries.filter(e => !have.has(e.id));
+  if (!fresh.length && (d.templates || []).every(t => S.templates.some(x => x.id === t.id))) { toast('Everything in that backup is already here'); return; }
+  if (!(await confirmBox('Import this backup?', `Adds ${plural(fresh.length, 'visit')} to your admin account${(d.templates || []).length ? ', plus any templates that aren’t here yet' : ''}. Visits already here are left as they are.`, 'Import'))) return;
+  const n = await importOld({ templates: d.templates || [], entries: fresh, exports: d.exports || [] }, true);
+  toast(`Imported ${plural(n, 'visit')}`);
+  show(S.view);
 }
 async function checkOldLocal() {
   if (!isAdmin() || LS.get('oldImported', false)) return;
@@ -1932,6 +1947,7 @@ const ACTIONS = {
   'remove-dev': el => removeDevice(el.dataset.id),
   'toggle-acc': () => toggleAccount(),
   backup: () => backup(),
+  'import-backup': () => { S.fileMode = 'oldbackup'; $('#fileIn').value = ''; $('#fileIn').click(); },
   'import-old': async () => { const n = await importOld(await OldLocal.read()); toast(n ? `Moved ${plural(n, 'visit')} into Omni Data` : 'Nothing to move'); show(S.view); },
   join: () => joinWith($('#joinCode') ? $('#joinCode').value : ''),
   'paste-code': async () => {
@@ -1946,7 +1962,7 @@ const ACTIONS = {
   check: async () => {
     const out = $('#chk');
     out.innerHTML = '<p>Checking…</p>';
-    const files = ['vendor/barcode-detector.js', 'vendor/zxing_reader.wasm', 'vendor/quagga.min.js', 'vendor/zxing-js.min.js', 'app.js', 'xlsx.js', 'icons/icon-180.png'];
+    const files = ['barcode-detector.js', 'zxing_reader.wasm', 'quagga.min.js', 'zxing-js.min.js', 'app.js', 'xlsx.js', 'icon-180.png'];
     const st = await Promise.all(files.map(fileStatus));
     let engine;
     try { await getDetector('serial'); engine = ENGINE.name || 'Working'; } catch (e) { engine = 'Not working. ' + scannerProblem(); }
@@ -1992,7 +2008,8 @@ function bind() {
     const file = e.target.files && e.target.files[0];
     if (!file) return;
     file.text().then(text => {
-      importTemplate(text);
+      if (S.fileMode === 'oldbackup') importBackupFile(text);
+      else importTemplate(text);
     });
   });
   ['loadedmetadata', 'resize', 'playing'].forEach(ev => $('#scVideo').addEventListener(ev, () => { SC.fitKey = ''; fitVideo(); }));
