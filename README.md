@@ -1,4 +1,4 @@
-# Omni Data 2 – admin and helpers
+# Omni Data Team v3 (cannot rename repo) – admin and helpers
 
 Omni Data records store visits: store number, job type, GPS location, date and time, remarks, product quantities and SERIAL RANGE barcode scans. It exports them to Excel.
 
