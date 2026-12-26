@@ -3,7 +3,7 @@
    so it works without signal and sends its changes when the connection is back. */
 'use strict';
 
-const APP_VERSION = '2.2.0';
+const APP_VERSION = '2.3.0';
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => Array.from(r.querySelectorAll(s));
 const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -453,12 +453,15 @@ VIEWS.settings = () => {
 const accSort = (a, b) => (a.role === 'admin' ? -1 : b.role === 'admin' ? 1 : String(a.name).localeCompare(String(b.name)));
 VIEWS.team = () => {
   setTop(`<h1>Team</h1><p class="sub">Add helpers, send their join links and choose which templates they get.</p>`);
-  const cards = S.accounts.slice().sort(accSort).map(a => {
+  const card = a => {
     const devs = S.devices.filter(d => d.accountId === a.id).length;
     const tn = (a.templateIds || []).map(id => tpl(id)).filter(t => t && !t.archived).map(t => t.name);
     const what = a.role === 'admin' ? 'all templates, everyone’s visits' : (tn.length ? tn.join(', ') : 'no template yet');
     return `<button type="button" class="card tpl" data-act="open-acc" data-id="${esc(a.id)}"><h2>${esc(a.name)}${a.role === 'admin' ? '<span class="on">You · admin</span>' : ''}${a.active === false ? '<span class="off">Switched off</span>' : ''}</h2><p class="muted small">${devs}/${a.maxDevices} ${a.maxDevices === 1 ? 'phone' : 'phones'} · ${esc(what)}</p></button>`;
-  }).join('');
+  };
+  const all = S.accounts.slice().sort(accSort), off = all.filter(a => a.active === false);
+  let cards = all.filter(a => a.active !== false).map(card).join('');
+  if (off.length) cards += `<button type="button" class="link offtoggle" data-act="toggle-off" aria-expanded="${!!S.showOff}">${S.showOff ? 'Hide' : 'Show'} switched-off (${off.length})</button>${S.showOff ? off.map(card).join('') : ''}`;
   setMain(`${cards}<div class="row"><button type="button" class="btn pink" data-act="add-helper">${svg('plus')} Add helper</button></div>`);
 };
 async function addHelper() {
@@ -536,7 +539,9 @@ function renderAE() {
       ${adm ? '<p class="muted small">Anyone with the admin link can see and change everything. Keep it to yourself.</p>' : ''}
       <h3 class="sec">Phones (${devs.length} of ${adm ? 2 : a.maxDevices})</h3>
       ${devs.length ? `<ul class="hist">${devs.map(d => `<li><div><b>${esc(d.name || 'Phone')}${d.id === S.uid ? ' (this one)' : ''}</b><span>Joined ${esc(fmtDate(d.joinedAt || Date.now()))} · last used ${esc(fmtDT(d.lastSeen || d.joinedAt || Date.now()))}</span></div><button type="button" class="btn ghost" data-act="remove-dev" data-id="${esc(d.id)}">Remove</button></li>`).join('')}</ul>` : '<p class="muted small">No phones yet. Send the link.</p>'}
-      ${adm ? '' : `<div class="delrow"><button type="button" class="btn ${a.active === false ? 'pink' : 'danger'} wide" data-act="toggle-acc">${a.active === false ? 'Switch this account back on' : 'Switch this account off'}</button></div>`}
+      ${adm ? '' : `<div class="delrow"><button type="button" class="btn ${a.active === false ? 'pink' : 'danger'} wide" data-act="toggle-acc">${a.active === false ? 'Switch this account back on' : 'Switch this account off'}</button>
+        <button type="button" class="link dangerlink" data-act="delete-acc">Delete this helper…</button>
+        <p class="muted small">Delete only works once all of ${esc(a.name)}’s visits have been exported.</p></div>`}
     </div></div>`;
   const body = $('#panel .pbody');
   const keep = panelOpen && body ? body.scrollTop : 0;
@@ -608,6 +613,54 @@ async function toggleAccount() {
   if (o) o.active = !off;
   renderAE();
   toast(off ? `${a.name} switched off` : `${a.name} switched on`);
+}
+// Deletes a helper for good, once everything they recorded has been exported. The admin's phone
+// does the work (there is no server code on the free plan): it switches the account off, checks
+// again, then deletes their visits and export history, scanned ranges, phones, join link and the account.
+async function deleteHelper() {
+  if (!AE || AE.a.role === 'admin') return;
+  const id = AE.id, a = AE.a, nm = a.name;
+  const unexported = async () => (await withTimeout(Cloud.query(`accounts/${id}/visits`, [['adminExportedAt', '==', null]], null, 50), 20000)).length;
+  let n;
+  try {
+    await withTimeout(Cloud.getFromServer(`accounts/${id}`), 15000); // must be online: the check has to see the server
+    n = await unexported();
+  } catch (e) { toast('Deleting a helper needs an internet connection'); return; }
+  if (n) {
+    await modal({ title: 'Export first', html: `<p>${esc(nm)} has ${plural(n, 'visit')} not exported yet. Export ${n === 1 ? 'it' : 'them'} first, then delete ${esc(nm)}.</p>` });
+    return;
+  }
+  if (!(await confirmBox(`Delete ${nm}?`, `This removes ${nm}’s account, join link and phones, and all of ${nm}’s visits and export history from Omni Data. Files you have already exported are not affected. A visit still waiting on ${nm}’s phone (not sent yet) will be lost. This cannot be undone.`, 'Delete', true))) return;
+  toast(`Deleting ${nm}…`, { ms: 60000 });
+  try {
+    await withTimeout(commit([{ op: 'update', path: `accounts/${id}`, data: { active: false } }], 'Could not switch the account off'), 20000); // no new visits from now on
+    n = await unexported();
+    if (n) { toast(`${nm} sent ${plural(n, 'new visit')} just now. ${nm} is switched off: export ${n === 1 ? 'it' : 'them'}, then delete again.`, { ms: 6000 }); return; }
+    const sweep = async (coll, filters) => {
+      for (let round = 0; round < 200; round++) {
+        const rows = await withTimeout(Cloud.query(coll, filters || [], null, 400), 30000);
+        if (!rows.length) return;
+        await withTimeout(commit(rows.map(r => ({ op: 'delete', path: `${coll}/${r.id}` })), 'Could not delete everything'), 60000);
+      }
+    };
+    for (const c of ['visits', 'exports']) await sweep(`accounts/${id}/${c}`);
+    await sweep('serials', [['a', '==', id]]);
+    const ops = S.devices.filter(d => d.accountId === id).map(d => ({ op: 'delete', path: `devices/${d.id}` }));
+    if (a.joinCode) ops.push({ op: 'delete', path: `joinCodes/${a.joinCode}` });
+    ops.push({ op: 'delete', path: `accounts/${id}` });
+    await withTimeout(commit(ops, 'Could not delete the account'), 30000);
+  } catch (e) {
+    toast(`Could not finish deleting ${nm}. Check the internet connection and try Delete again.`, { ms: 6000 });
+    return;
+  }
+  S.accounts = S.accounts.filter(x => x.id !== id);
+  S.devices = S.devices.filter(d => d.accountId !== id);
+  if (S.person === id) S.person = 'all';
+  unlistenVisits(id);
+  AE = null;
+  closePanel();
+  show('team');
+  toast(`${nm} deleted`);
 }
 async function pickPerson() {
   const t = tpl();
@@ -1953,6 +2006,8 @@ const ACTIONS = {
   'new-link': () => newLink(),
   'remove-dev': el => removeDevice(el.dataset.id),
   'toggle-acc': () => toggleAccount(),
+  'delete-acc': () => deleteHelper(),
+  'toggle-off': () => { S.showOff = !S.showOff; VIEWS.team(); },
   backup: () => backup(),
   'import-backup': () => { S.fileMode = 'oldbackup'; $('#fileIn').value = ''; $('#fileIn').click(); },
   'import-old': async () => { const n = await importOld(await OldLocal.read()); toast(n ? `Moved ${plural(n, 'visit')} into Omni Data` : 'Nothing to move'); show(S.view); },

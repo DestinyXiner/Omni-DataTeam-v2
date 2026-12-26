@@ -1,4 +1,4 @@
-# Omni DataTeam v4 – admin and helpers
+# Omni Data 2 – admin and helpers
 
 Omni Data records store visits: store number, job type, GPS location, date and time, remarks, product quantities and SERIAL RANGE barcode scans. It exports them to Excel.
 
@@ -55,7 +55,8 @@ To use Omni Data as admin on a second device, go to **Team › Admin**, copy the
   - Change a helper's templates or phone limit.
   - Remove a phone, for example when a helper changes phone. They then join again with the same link.
   - **Make a new link**: the old link stops working, and phones already joined stay joined.
-  - **Switch an account off**: its phones stop working at once, and its visits are kept.
+  - **Switch an account off**: its phones stop working at once, and its visits are kept. Switched-off helpers are tucked under **Show switched-off** at the bottom of the list.
+  - **Delete this helper**: removes the helper for good, with their visits, export history, scanned ranges, phones and join link. It only works once all their visits have been exported, and it needs an internet connection. Files you already exported are not affected.
 - **Visits tab** (admin): choose **Everyone** or one person. Each visit shows whose it is.
 - **Hide exported** (helpers: **Hide collected**): a button at the top of the Visits list shows only visits not yet exported. Each phone remembers its own choice.
 - **Export** (admin): **Export all** makes one Excel file per person with their new visits, for example `Omni_Data_Ali_2026-12-25_1030.xlsx`. Each person can also be exported on their own.
@@ -79,7 +80,7 @@ To use Omni Data as admin on a second device, go to **Team › Admin**, copy the
 
 ## Updating the app later
 
-Upload the changed files (or simply all of them again). In `sw.js`, change the `VERSION` line (for example `omni-v2.2.1`). If `firestore.rules` changed, paste it into Firebase and click **Publish** too. `config.js` is always fetched fresh, so changing it needs no version change.
+Upload the changed files (or simply all of them again). In `sw.js`, change the `VERSION` line (for example `omni-v2.3.1`). If `firestore.rules` changed, paste it into Firebase and click **Publish** too. `config.js` is always fetched fresh, so changing it needs no version change.
 
 ## Files
 
