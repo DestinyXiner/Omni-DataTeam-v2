@@ -1,6 +1,6 @@
 /* Offline support: keeps every app file on the phone so Omni Data opens without signal.
    Change VERSION whenever any file changes, so phones pick up the new files. */
-const VERSION = 'omni-v2.5.0';
+const VERSION = 'omni-v2.5.1';
 const FILES = [
   './', 'index.html', 'app.css', 'app.js', 'xlsx.js', 'cloud.js', 'config.js', 'manifest.webmanifest', 'firebase.js',
   'barcode-detector.js', 'zxing_reader.wasm', 'zxing-js.min.js', 'quagga.min.js',
