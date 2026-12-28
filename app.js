@@ -3,7 +3,7 @@
    so it works without signal and sends its changes when the connection is back. */
 'use strict';
 
-const APP_VERSION = '2.4.0';
+const APP_VERSION = '2.5.0';
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => Array.from(r.querySelectorAll(s));
 const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -433,7 +433,8 @@ function exportViewClient() {
         <label class="fld"><span class="lab">To</span><input type="date" id="cxTo" value="${esc(c.to)}"></label></div>
       <p class="err" id="cxErr"></p>
       <button type="button" class="btn pink wide" data-act="client-export">Export</button>
-      <p class="muted small" style="margin-top:12px">One Excel file. A NAME column shows whose visit it is.</p></div>`);
+      <p class="muted small" id="cxLeft" style="text-align:center;margin-top:8px">${S.cxUsed != null ? `${Math.max(0, CLIENT_DAILY - S.cxUsed)} of ${CLIENT_DAILY} exports left today` : `Up to ${CLIENT_DAILY} exports a day`}</p>
+      <p class="muted small" style="margin-top:12px">One Excel file. A NAME column shows whose visit it is. Visits are kept until 30 days after your admin’s export.</p></div>`);
 }
 function readCX() {
   const c = cxState(), g = id => $('#' + id);
@@ -444,6 +445,14 @@ function readCX() {
   if (g('cxTo') && g('cxTo').value) c.to = g('cxTo').value;
   if (g('cxF')) g('cxF').disabled = c.earliest;
   return c;
+}
+// Up to 5 client exports a day per client account (all its phones together). The database rules
+// keep the count; a Singapore day runs midnight to midnight.
+const CLIENT_DAILY = 5;
+const sgDay = () => Math.floor((Date.now() + 8 * 3600e3) / 864e5);
+async function exportsToday() {
+  const u = await withTimeout(Cloud.getFromServer(`usage/${myAcc()}`), 15000); // must be online
+  return u && u.day === sgDay() ? u.count || 0 : 0;
 }
 const dayStart = k => { const [y, m, d] = String(k).split('-').map(Number); return new Date(y, m - 1, d).getTime(); };
 function makeClientFile(t, entries, base) {
@@ -460,10 +469,12 @@ async function clientExport() {
   const fromMs = c.earliest ? null : dayStart(c.from), toMs = dayStart(c.to) + 864e5 - 1;
   if (fromMs != null && fromMs > toMs) { if (err) err.textContent = 'The start date is after the end date.'; return; }
   const accs = S.accounts.filter(a => a.role !== 'client' && (c.acc === 'all' || a.id === c.acc));
+  let used;
+  try { used = await exportsToday(); } catch (e) { toast('Exporting needs an internet connection. Please try again.'); return; }
+  if (used >= CLIENT_DAILY) { await modal({ title: 'Daily limit reached', html: `<p>This account has used today’s ${CLIENT_DAILY} exports. You can export again from midnight.</p>` }); return; }
   toast('Collecting visits…', { ms: 60000 });
   const rows = [];
   try {
-    await withTimeout(Cloud.getFromServer('config/people'), 15000); // must be online: this phone only holds recent visits
     for (const a of accs) {
       const filters = [];
       if (fromMs != null) filters.push(['createdAt', '>=', fromMs - 2 * 864e5]); // a little margin: a visit's time can be edited
@@ -476,12 +487,18 @@ async function clientExport() {
       });
     }
   } catch (e) { toast('Exporting needs an internet connection. Please try again.'); return; }
-  if (!rows.length) { toast('No visits for those choices'); return; }
+  if (!rows.length) { toast('No visits for those choices. This didn’t count as an export.'); return; }
+  try { // count it (the rules refuse a 6th)
+    await withTimeout(commit([{ op: 'set', path: `usage/${myAcc()}`, data: { day: sgDay(), count: used + 1, at: Date.now() } }], 'Could not count the export'), 15000);
+  } catch (e) { await modal({ title: 'Daily limit reached', html: `<p>This account has used today’s ${CLIENT_DAILY} exports. You can export again from midnight.</p>` }); return; }
+  S.cxUsed = used + 1;
   const first = dayKey(Math.min(...rows.map(e => whenOf(t, e))));
   const base = `${XLSXLite.safeSheetName(t.sheetName || t.name).replace(/[^A-Za-z0-9_-]+/g, '_')}_${c.acc === 'all' ? 'All' : safeName(accName(c.acc))}_${c.earliest ? first : c.from}_to_${c.to}`;
   let file, extra;
   try { file = makeClientFile(t, rows, base); extra = ''; } catch (e) { toast('Could not make the file. Check the internet connection and try again.'); return; }
   toast(`${plural(rows.length, 'visit')} ready`, { ms: 1500 });
+  const left = $('#cxLeft');
+  if (left) left.textContent = `${Math.max(0, CLIENT_DAILY - S.cxUsed)} of ${CLIENT_DAILY} exports left today`;
   await modal({ title: 'File ready', html: `<p>${esc(file.name)}</p><p class="muted small">${plural(rows.length, 'visit')}${extra}</p>`, buttons: [{ id: 'cancel', label: 'Close' }, { id: 'ok', label: 'Share', primary: true }],
     validate: id => { if (id === 'ok') shareFiles([file]); return true; } });
 }
@@ -492,7 +509,7 @@ function exportHistory(list) {
     const t = tpl(x.templateId);
     const who = isAdmin() ? `${accName(x.accountId)} · ` : '';
     return `<li><div><b>${esc(fmtDT(x.at))} · ${plural(x.count, 'visit')}</b><span>${esc(who)}${esc(x.fileName)}${t && !isAdmin() && S.templates.length > 1 ? ' · ' + esc(t.name) : ''}</span></div><button type="button" class="btn ghost" data-act="reshare" data-id="${esc(x.id)}">Share again</button></li>`;
-  }).join('')}</ul><p class="muted small">“Share again” rebuilds the same visits as they are now. It doesn't change what counts as new.</p>`;
+  }).join('')}</ul><p class="muted small">“Share again” rebuilds the same visits as they are now. It doesn't change what counts as new. Visits are cleared 30 days after export.</p>`;
 }
 
 VIEWS.templates = () => {
@@ -1129,7 +1146,7 @@ function serialOps(e, t, oldVals) {
   });
   return ops;
 }
-// x = when the visit was first exported; the range is forgotten 60 days after that.
+// x = when the visit was first exported; the range is forgotten 30 days after that.
 function serialDoc(e, r, p) {
   const d = { s: pad20(p.a), e: pad20(p.b), r, v: e.id, a: e.accountId, d: e.day || dayKey(e.createdAt || Date.now()) };
   if (isLocked(e)) d.x = firstExport(e);
@@ -1740,7 +1757,7 @@ function markExported(by, groups) {
     S.exports.push({ id, accountId: g.acc.id, by, at, templateId: g.t.id, visitIds: g.fresh.map(e => e.id), count: g.fresh.length, fileName: g.fileName });
     g.fresh.forEach(e => {
       const patch = by === 'admin' ? { adminExportedAt: at, adminExportId: id, reExport: false } : { selfExportedAt: at, selfExportId: id };
-      if (!isLocked(e)) { // first export: start the 60-day clock on its scanned ranges
+      if (!isLocked(e)) { // first export: start the 30-day clock on its scanned ranges
         const x = Object.assign({}, e, patch);
         rangesOf(g.t, e.values).forEach(r => ops.push({ op: 'set', path: `serials/${e.id}_${r}`, data: serialDoc(x, r, parseRange(r)) }));
       }
@@ -2290,16 +2307,17 @@ function unlistenVisits(acc) {
   S.exports = [].concat(...Object.values(EXQ));
   mergeVisits();
 }
-// Admin, about once a day: forgets scanned serial ranges of visits first exported more than 60 days ago.
-// (Visits themselves are kept.) The first time, it also dates the ranges of visits exported before 2.1.
-const KEEP_DAYS = 60;
-async function cleanupRanges() {
+// Admin, about once a day: deletes visits exported more than 30 days ago, together with their scanned
+// serial ranges and that old export history, and forgets any range first exported 30+ days ago.
+// The first time, it also dates the ranges of visits exported before 2.1.
+const KEEP_DAYS = 30;
+async function cleanupExported() {
   if (!isAdmin()) return;
   const now = Date.now();
   if (!LS.get('rangesDated', false)) {
     try {
       const ops = [];
-      for (const a of S.accounts) {
+      for (const a of S.accounts.filter(x => x.role !== 'client')) {
         const seen = new Set();
         for (const mark of ['adminExportedAt', 'selfExportedAt']) {
           for (const v of await withTimeout(Cloud.query(`accounts/${a.id}/visits`, [[mark, '>', 0]], null, 2000), 30000)) {
@@ -2316,8 +2334,21 @@ async function cleanupRanges() {
   }
   if (now - LS.get('lastCleanup', 0) < 864e5) return;
   LS.set('lastCleanup', now);
+  const cut = now - KEEP_DAYS * 864e5;
+  const q = (coll, filters) => withTimeout(Cloud.query(coll, filters, null, 400), 20000);
+  for (const a of S.accounts.filter(x => x.role !== 'client')) {
+    try {
+      const ops = [];
+      for (const v of await q(`accounts/${a.id}/visits`, [['adminExportedAt', '<=', cut]])) {
+        rangesOf(tpl(v.data.templateId), v.data.values).forEach(r => ops.push({ op: 'delete', path: `serials/${v.id}_${r}` }));
+        ops.push({ op: 'delete', path: `accounts/${a.id}/visits/${v.id}` });
+      }
+      (await q(`accounts/${a.id}/exports`, [['at', '<=', cut]])).forEach(r => ops.push({ op: 'delete', path: `accounts/${a.id}/exports/${r.id}` }));
+      if (ops.length) await commit(ops, 'Could not clear old visits');
+    } catch (e) { /* tried again next time */ }
+  }
   try {
-    const old = await withTimeout(Cloud.query('serials', [['x', '<=', now - KEEP_DAYS * 864e5]], null, 400), 20000);
+    const old = await q('serials', [['x', '<=', cut]]);
     if (old.length) await commit(old.map(r => ({ op: 'delete', path: `serials/${r.id}` })), 'Could not clear old scans');
   } catch (e) { /* tried again next time */ }
 }
@@ -2330,7 +2361,7 @@ function startAdmin() {
     S.accounts.forEach(a => { if (a.role !== 'client' && !L.has(`v:${a.id}:recent`)) listenVisits(a.id); });
     [...L.keys()].filter(k => k.startsWith('v:') && k.endsWith(':recent')).map(k => k.split(':')[1]).forEach(id => { if (!ids.has(id)) unlistenVisits(id); });
     if (S.person !== 'all' && !ids.has(S.person)) S.person = 'all';
-    if (!S.cleanupTimer) S.cleanupTimer = setTimeout(cleanupRanges, 20000);
+    if (!S.cleanupTimer) S.cleanupTimer = setTimeout(cleanupExported, 20000); // visits exported 30+ days ago
     scheduleRender();
   }, onListenError));
   listen('people', () => Cloud.listenDoc('config/people', d => { S.peopleDoc = d || { list: [] }; syncPeople(); }, onListenError));
