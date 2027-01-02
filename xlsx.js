@@ -131,5 +131,5 @@
     ]);
   }
 
-  g.XLSXLite = { build, safeSheetName };
+  g.XLSXLite = { build, safeSheetName, zip };
 })(typeof window !== 'undefined' ? window : globalThis);
